@@ -175,6 +175,7 @@ textarea{min-height:84px;resize:vertical}
 .share-side{flex:1 1 280px;min-width:0;display:grid;gap:12px}
 .share-side .link-box,.share-side .notice{margin:0}
 .qr-box{margin:0;flex:0 0 auto;border:1px solid #e5e9f2;border-radius:14px;padding:10px;background:#fff;line-height:0}
+.qr-note{width:188px;margin:0;padding:8px;font-size:12px;line-height:1.6;color:#5f6b85}
 .btn-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 
 /* Tabs and split layout */

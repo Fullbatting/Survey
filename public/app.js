@@ -142,12 +142,18 @@ const SHARE_MODES = {
   kiosk: { label:"태블릿", title:"태블릿(키오스크) 링크", link:(f) => `${formLink(f.slug)}?kiosk=1`, file:"survey-kiosk-qr", desc:"병원 태블릿에서 이 링크를 열어 두세요. 응답을 제출하면 몇 초 뒤, 입력 중 2분간 조작이 없으면 바로 처음 화면으로 돌아가 다음 환자가 이전 응답을 볼 수 없습니다. 태블릿은 화면 고정(안드로이드 '앱 고정', 아이패드 '사용법 유도')을 켜 두세요." },
   offline: { label:"오프라인 QR", title:"오프라인 설문 링크", link:offlineLink, file:"survey-offline-qr", desc:"응답을 마치면 휴대폰에 응답 QR이 표시됩니다. 접수처에서 [응답 QR 스캔]으로 읽어 저장하며, 응답은 네트워크로 전송되지 않습니다. 프로토타입에서는 설문 페이지를 이 서버가 제공하므로 같은 Wi-Fi가 필요합니다(offline.html을 정적 호스팅에 올리면 LTE에서도 열림)." }
 };
+// The offline link carries every question, so a long survey can outgrow the largest QR code; say so instead of failing.
+const QR_TOO_LONG = "질문이 많아 오프라인 QR에 담을 수 없습니다. 링크 QR이나 태블릿 방식을 쓰거나 질문 수를 줄여 주세요.";
+function qrSvgOrNull(text, opts) {
+  try { return qrSvg(text, opts); } catch { return null; }
+}
 function drawShare(root, form, mode = "link", { notices = true } = {}) {
   const m = SHARE_MODES[mode], link = m.link(form);
+  const qr = qrSvgOrNull(link, { size:188, label:`${form.title} ${m.label} 코드` });
   const status = !notices ? "" : form.status === "draft" ? `<div class="notice">${ICON.info}<span>아직 <strong>작성 중</strong> 상태입니다. 질문을 구성하고 게시하면 이 링크·QR로 응답을 받을 수 있습니다.</span></div>`
     : form.status === "closed" ? `<div class="notice">${ICON.info}<span>응답이 종료된 설문입니다. 다시 게시하면 응답을 받을 수 있습니다.</span></div>` : "";
   root.innerHTML = `<div class="seg" role="tablist">${Object.entries(SHARE_MODES).map(([k, v]) => `<button type="button" role="tab" data-mode="${k}" aria-selected="${k === mode}">${v.label}</button>`).join("")}</div>
-  <div class="share-body"><figure class="qr-box">${qrSvg(link, { size:188, label:`${form.title} ${m.label} 코드` })}</figure><div class="share-side"><span class="label">${m.title}</span><div class="link-box${mode === "offline" ? " clamp" : ""}">${esc(link)}</div><div class="btn-pair"><button type="button" class="btn secondary" data-act="copy">${ICON.copy}링크 복사</button><button type="button" class="btn secondary" data-act="qr">${ICON.download}QR 이미지 저장</button></div><button type="button" class="link-btn" data-act="print">${ICON.print}진료실 비치용 인쇄 페이지</button><p class="muted small mode-desc">${m.desc}</p>${status}${share.localOnly ? `<div class="notice">${ICON.info}<span>${LOCAL_ONLY_TEXT}</span></div>` : ""}</div></div>`;
+  <div class="share-body"><figure class="qr-box">${qr || `<p class="qr-note">${QR_TOO_LONG}</p>`}</figure><div class="share-side"><span class="label">${m.title}</span><div class="link-box${mode === "offline" ? " clamp" : ""}">${esc(link)}</div><div class="btn-pair"><button type="button" class="btn secondary" data-act="copy">${ICON.copy}링크 복사</button><button type="button" class="btn secondary" data-act="qr" ${qr ? "" : "disabled"}>${ICON.download}QR 이미지 저장</button></div><button type="button" class="link-btn" data-act="print">${ICON.print}진료실 비치용 인쇄 페이지</button><p class="muted small mode-desc">${m.desc}</p>${status}${share.localOnly ? `<div class="notice">${ICON.info}<span>${LOCAL_ONLY_TEXT}</span></div>` : ""}</div></div>`;
   root.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => {
     drawShare(root, form, b.dataset.mode, { notices });
     root.querySelector(`[data-mode="${b.dataset.mode}"]`).focus();
@@ -184,36 +190,101 @@ function openShareModal(form) {
   const m = openModal(modalHead(esc(form.title)) + '<div data-share></div>', true);
   drawShare(m.querySelector("[data-share]"), form);
 }
-// Starting point for a pre-visit intake questionnaire: [title, type, required, options].
-const INTAKE_SAMPLE = {
-  consent:"진료 준비를 위해 문진 내용을 수집합니다. 입력한 내용은 담당 의료진이 진료 전에 확인합니다.",
-  questions:[
-    ["성함", "text", true],
-    ["생년월일 (예: 1990-01-01)", "text", true],
-    ["방문 구분", "radio", true, ["처음 방문 (초진)", "다시 방문 (재진)"]],
-    ["오늘 불편하신 증상을 적어 주세요.", "textarea", true],
-    ["증상이 언제부터 있었나요?", "select", false, ["오늘", "2~3일 전", "1주일 전", "1개월 이상"]],
-    ["불편한 정도를 골라 주세요. (1 가벼움 ~ 5 매우 심함)", "rating", false],
-    ["앓고 있는 질환이 있으면 모두 골라 주세요.", "checkbox", false, ["고혈압", "당뇨", "심장 질환", "천식·폐 질환", "없음"]],
-    ["현재 복용 중인 약이 있으면 적어 주세요.", "text", false],
-    ["약이나 음식 알레르기가 있으면 적어 주세요.", "text", false]
-  ]
+// Starting questionnaires offered in "새 설문 만들기", keyed by the radio value: [title, type, required, options].
+// "initial" and "derm" follow the hospital's own forms (외래초기평가-공통 기록지, 피부과 초진 환자 사전 문진표).
+const SAMPLES = {
+  sample: {
+    label:"진료 전 문진 예시", hint:"성함·증상·복용 약 등",
+    consent:"진료 준비를 위해 문진 내용을 수집합니다. 입력한 내용은 담당 의료진이 진료 전에 확인합니다.",
+    questions:[
+      ["성함", "text", true],
+      ["생년월일 (예: 1990-01-01)", "text", true],
+      ["방문 구분", "radio", true, ["처음 방문 (초진)", "다시 방문 (재진)"]],
+      ["오늘 불편하신 증상을 적어 주세요.", "textarea", true],
+      ["증상이 언제부터 있었나요?", "select", false, ["오늘", "2~3일 전", "1주일 전", "1개월 이상"]],
+      ["불편한 정도를 골라 주세요. (1 가벼움 ~ 5 매우 심함)", "rating", false],
+      ["앓고 있는 질환이 있으면 모두 골라 주세요.", "checkbox", false, ["고혈압", "당뇨", "심장 질환", "천식·폐 질환", "없음"]],
+      ["현재 복용 중인 약이 있으면 적어 주세요.", "text", false],
+      ["약이나 음식 알레르기가 있으면 적어 주세요.", "text", false]
+    ]
+  },
+  initial: {
+    label:"초진 기록지 (외래초기평가)", hint:"주호소·현병력·통증평가·신체검사 등",
+    questions:[
+      ["주호소", "textarea", false],
+      ["비고", "text", false],
+      ["발병일", "text", false],
+      ["현병력", "textarea", false],
+      ["과거력", "checkbox", false, ["all unremarkable", "HTN", "DM", "Tbc", "Hepatitis", "Alcohol", "Smoking"]],
+      ["가족력", "checkbox", false, ["all unremarkable", "HTN", "DM", "Tbc", "Hepatitis", "Cancer"]],
+      ["가족력 Remark", "textarea", false],
+      ["통증평가", "radio", false, ["없음", "있음"]],
+      ["통증 위치", "checkbox", false, ["두통", "경부통", "안면통", "흉부통", "배부통", "복부통", "상지통", "하지통", "골반통", "전신통", "기타"]],
+      ["통증 위치 기타", "text", false],
+      ["통증 척도", "text", false],
+      ["통증 점수 (0~10)", "select", false, ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]],
+      ["통증 기간", "text", false],
+      ["통증 빈도", "text", false],
+      ["통증 양상", "checkbox", false, ["쑤시는 듯한 통증", "날카로운 통증", "짓누르는 듯한 통증", "무딘 통증", "타는 듯한 통증", "저린 듯한 통증", "기타"]],
+      ["통증 양상 기타", "text", false],
+      ["계통문진", "checkbox", false, ["not applicable", "fever", "chill", "headache", "dizziness", "cough", "sputum", "dyspnea", "chest pain", "palpitation", "DOE", "anorexia", "nausea", "vomiting", "diarrhea", "constipation", "dysuria", "hematuria", "joint pain", "back pain"]],
+      ["계통문진 others", "textarea", false],
+      ["신체검사", "checkbox", false, ["all normal findings"]],
+      ["General appearance", "radio", false, ["not so ill looking", "ill looking appearance"]],
+      ["Light reflex Rt", "radio", false, ["+", "-"]],
+      ["Light reflex Lt", "radio", false, ["+", "-"]],
+      ["눈 소견", "checkbox", false, ["anisocoric pupil", "anemic conjunctiva", "icteric sclera"]],
+      ["Lungs", "checkbox", false, ["clear breathing sound", "increased", "decreased", "wheezing", "rale", "crackle", "rhonchi"]],
+      ["Heart", "checkbox", false, ["RHB(without murmur)", "RHB(with murmur)", "IHB(without murmur)", "IHB(with murmur)", "thrill", "heaving"]],
+      ["Abdomen", "radio", false, ["nonspecific", "tenderness", "rebound tenderness"]],
+      ["Abdomen 위치", "checkbox", false, ["RUQ", "LUQ", "RLQ", "LLQ", "periumbilical"]],
+      ["Back and Extremity", "checkbox", false, ["nonspecific", "CVA tenderness", "pitting edema"]],
+      ["신체검사 Others", "textarea", false]
+    ]
+  },
+  derm: {
+    label:"피부과 사전 문진표", hint:"증상·부위·기저질환·알레르기 등",
+    description:"※ 정확한 진료를 위해 해당 항목에 ✓ 표시하거나 빈칸을 작성해 주세요.",
+    consent:"개인정보 수집·이용 안내\n• 수집·이용 목적: 환자 확인, 진료 및 예약·상담 관련 업무\n• 수집 항목: 성명, 생년월일, 연락처 등 환자 기본정보\n• 보유·이용 기간: 관련 법령 및 의료기관의 적법한 보존 기준에 따름\n• 동의 거부 권리: 개인정보 수집·이용에 대한 동의를 거부할 수 있습니다. 다만, 필수정보 제공 거부 시 진료 등 일부 서비스 이용에 제한이 있을 수 있습니다.",
+    questions:[
+      ["내원 시 지참 서류", "checkbox", false, ["없음", "진료의뢰서", "검사결과지", "진료 기록", "기타"]],
+      ["지참 서류 기타", "text", false],
+      ["현재 증상 (복수 선택 가능)", "checkbox", false, ["가려움", "따가움", "통증", "발진", "붉어짐", "각질", "물집", "부종", "색소 변화", "탈모", "기타"]],
+      ["현재 증상 기타", "text", false],
+      ["증상 상세 기록 바랍니다. (예시: 얼굴에 뾰루지가 남, 무좀, 사마귀, 탈모, 점 등)", "textarea", false],
+      ["증상 부위", "checkbox", false, ["두피", "얼굴", "목", "배", "등", "팔", "손", "다리", "발", "전신", "기타"]],
+      ["증상 부위 기타", "text", false],
+      ["증상 발생 시기 (예: 2년 전, 3개월 전, 2주 전, 5일 전)", "text", false],
+      ["현재 앓고 있는 질환 (복수 선택 가능)", "checkbox", false, ["없음", "고혈압", "당뇨병", "고지혈증", "암", "갑상선질환", "기타"]],
+      ["앓고 있는 질환 기타", "text", false],
+      ["현재 복용 중인 약물", "checkbox", false, ["없음", "아스피린", "항응고제", "기타"]],
+      ["복용 중인 약물 기타 (약물명)", "text", false],
+      ["알레르기", "radio", false, ["없음", "있음"]],
+      ["알레르기 약물", "text", false],
+      ["알레르기 음식", "text", false],
+      ["알레르기 기타", "text", false],
+      ["타 의료기관 피부과 이전 진료 경험", "radio", false, ["없음", "있음"]],
+      ["이전 치료 (복수 선택 가능)", "checkbox", false, ["먹는 약", "바르는 약", "레이저 치료", "자외선 치료(광선치료)", "주사 치료", "기타"]],
+      ["이전 치료 기타", "text", false],
+      ["임신 또는 수유 중이십니까? (해당 시 작성)", "radio", false, ["해당 없음", "임신 중", "수유 중", "확인 필요"]]
+    ]
+    }
 };
 function openCreateModal(onCreated = async (form) => { await renderDashboard(); openCreatedModal(form); }) {
   const m = openModal(`<form id="create-form">${modalHead("새 설문 만들기")}
   <div class="field"><label for="c-title">설문 제목 <span class="required">*</span></label><input class="input" id="c-title" name="title" maxlength="200" placeholder="예: 진료 전 문진" required></div>
   <div class="field"><label for="c-desc">설명 <span class="muted">(선택)</span></label><textarea id="c-desc" name="description" maxlength="2000" placeholder="응답자에게 보여줄 안내 문구"></textarea></div>
-  <fieldset class="choice-cards"><legend>시작 방식</legend><div class="choice-grid"><label class="choice-card"><input type="radio" name="start" value="blank" checked><span><strong>빈 설문</strong><small>질문 없이 시작</small></span></label><label class="choice-card"><input type="radio" name="start" value="sample"><span><strong>진료 전 문진 예시</strong><small>성함·증상·복용 약 등 ${INTAKE_SAMPLE.questions.length}개 질문과 동의 안내로 시작</small></span></label></div></fieldset>
+  <fieldset class="choice-cards"><legend>시작 방식</legend><div class="choice-grid"><label class="choice-card"><input type="radio" name="start" value="blank" checked><span><strong>빈 설문</strong><small>질문 없이 시작</small></span></label>${Object.entries(SAMPLES).map(([key, s]) => `<label class="choice-card"><input type="radio" name="start" value="${key}"><span><strong>${s.label}</strong><small>${s.hint} ${s.questions.length}개 질문${s.consent ? "과 동의 안내로" : "으로"} 시작</small></span></label>`).join("")}</div></fieldset>
   <div class="info-box">${ICON.qr}<span>만들면 이 설문 전용 <strong>공개 링크</strong>와 <strong>QR 코드</strong>가 한 쌍으로 바로 발급됩니다.</span></div>
   <div class="modal-actions"><button type="button" class="btn secondary" data-close>취소</button><button type="submit" class="btn">설문 만들기</button></div></form>`);
   m.querySelector("#create-form").addEventListener("submit", async e => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget), btn = e.currentTarget.querySelector('[type="submit"]');
-    const sample = fd.get("start") === "sample";
-    const questions = sample ? INTAKE_SAMPLE.questions.map(([title, type, required, options = []]) => ({ id:uid(), title, type, required, options })) : [];
+    const sample = SAMPLES[fd.get("start")];
+    const questions = sample ? sample.questions.map(([title, type, required, options = []]) => ({ id:uid(), title, type, required, options })) : [];
     btn.disabled = true;
     try {
-      const data = await api("/api/admin/forms", "POST", { title:fd.get("title"), description:fd.get("description"), consent:sample ? INTAKE_SAMPLE.consent : "", questions });
+      const data = await api("/api/admin/forms", "POST", { title:fd.get("title"), description:fd.get("description") || sample?.description || "", consent:sample?.consent || "", questions });
       await onCreated(data.form);
     } catch (err) { toast(err.message); btn.disabled = false; }
   });
@@ -572,9 +643,10 @@ async function renderPrint(id, requested) {
   const form = forms.find(f => f.id === id);
   if (!form) { app.innerHTML = '<section class="card">설문을 찾을 수 없습니다.</section>'; return; }
   const mode = SHARE_MODES[requested] ? requested : "link", wifi = share.wifi;
+  const surveyQr = qrSvgOrNull(SHARE_MODES[mode].link(form), { size:260, label:"설문 QR 코드", color:"#000" });
   const steps = [
     wifi && { qr:qrSvg(wifiQrText(wifi), { size:200, label:"Wi-Fi 연결 QR 코드", color:"#000" }), title:"Wi-Fi 연결", text:`휴대폰 카메라로 이 QR을 스캔해 '${esc(wifi.ssid)}' Wi-Fi에 연결하세요.` },
-    { qr:qrSvg(SHARE_MODES[mode].link(form), { size:260, label:"설문 QR 코드", color:"#000" }), title:"설문 열기", text:mode === "kiosk" ? "태블릿 카메라로 이 QR을 스캔해 설문 화면을 열어 두세요." : "휴대폰 카메라로 이 QR을 스캔하면 설문이 열립니다." },
+    { qr:surveyQr, title:"설문 열기", text:!surveyQr ? QR_TOO_LONG : mode === "kiosk" ? "태블릿 카메라로 이 QR을 스캔해 설문 화면을 열어 두세요." : "휴대폰 카메라로 이 QR을 스캔하면 설문이 열립니다." },
     mode === "offline" && { title:"응답 QR 보여주기", text:"응답을 마치면 화면에 나오는 QR 코드를 접수처에 보여주세요. 응답은 휴대폰에서 인터넷으로 전송되지 않습니다." }
   ].filter(Boolean);
   const notices = [
