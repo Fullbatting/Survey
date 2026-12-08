@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="을지 초진 설문지">
+  <rect width="64" height="64" rx="16" fill="#0a7a4c"/>
+  <path d="M18 9h20l10 10v32a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4V13a4 4 0 0 1 4-4z" fill="#fdfbf4"/>
+  <path d="M38 9v6a4 4 0 0 0 4 4h6z" fill="#b5ead0"/>
+  <path d="M21 24h12M21 32h17" stroke="#9fd4b9" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M21.5 42.5l6 6 12-13" fill="none" stroke="#0a7a4c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
